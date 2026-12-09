@@ -1,0 +1,14 @@
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.so
+.Python
+Data/*.csv
+!Data/processed/*.parquet
+.DS_Store
+.vscode/
+.ipynb_checkpoints/
+.env
+*.p8
+models/*.joblib
