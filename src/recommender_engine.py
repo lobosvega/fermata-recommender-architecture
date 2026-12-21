@@ -39,7 +39,7 @@ class HybridMusicRecommender:
     def recommend(self, user_id=None, top_k=5, alpha=None):
         a = self.default_alpha if alpha is None else alpha
         if user_id in self.user_to_idx:
-            u = self.user_item_matrix[self.user_to_idx[user_id]].A1
+            u = self.user_item_matrix[self.user_to_idx[user_id]].toarray().ravel()
             h, c, t, st = set(u.nonzero()[0]), u @ self.collab_sim, u @ self.content_sim, "hybrid_user"
         else:
             h, c, t, st = set(), self.pop_scores, self.pop_scores, "cold_start"

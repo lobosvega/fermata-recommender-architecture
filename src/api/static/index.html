@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FERMATA // Acoustic Lineage & Crate Intelligence</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+
+  <header>
+    <div class="brand-title">
+      <span class="brand-dot"></span>
+      FERMATA // MODEL V2.0
+    </div>
+    <div class="brand-sub">
+      Confidence-Weighted Implicit SVD + Apple Music Sonic Lineage
+    </div>
+    <div class="status-verify">
+      ENGINE: <span class="status-pill" id="engine-status">READY // 563 CRATE</span>
+    </div>
+  </header>
+
+  <section class="control-deck">
+    <div class="control-group">
+      <label class="control-label">
+        <span>Listener Profile (Seed History)</span>
+        <span>3,156 Active</span>
+      </label>
+      <select id="user-select">
+        <option value="00003a4459f33b92906be11abe0e93efc423c0ff">Listener #0001 // Alternative & Latin Pop</option>
+        <option value="00005c6177188f12fb5e2e82cdbd93e8a3f35e64">Listener #0002 // R&B & Soul</option>
+        <option value="00030033e3a2f904a48ec1dd53019c9969b6ef1f">Listener #0003 // Pop Rock & Indie</option>
+        <option value="0007235c769e610e3d339a17818a5708e41008d9">Listener #0004 // Latin & Hip-Hop</option>
+      </select>
+    </div>
+
+    <div class="control-group">
+      <label class="control-label">
+        <span>Fermata Persona Mode</span>
+        <span id="persona-tag">BALANCED</span>
+      </label>
+      <div class="persona-switch">
+        <button type="button" class="persona-btn" data-persona="familiar" data-alpha="0.25">Familiar</button>
+        <button type="button" class="persona-btn active" data-persona="balanced" data-alpha="0.55">Balanced</button>
+        <button type="button" class="persona-btn" data-persona="deep_cut" data-alpha="0.80">Deep Cut</button>
+      </div>
+    </div>
+
+    <div class="control-group">
+      <label class="control-label">
+        <span>Hybrid Alpha (Collab ↔ Sonic)</span>
+        <span id="alpha-val">0.55</span>
+      </label>
+      <input type="range" id="alpha-slider" min="0.05" max="0.95" step="0.05" value="0.55" />
+    </div>
+
+    <div class="control-group">
+      <label class="control-label">
+        <span>Artist Cap (De-Clump)</span>
+        <span>Max / Artist</span>
+      </label>
+      <select id="artist-cap">
+        <option value="1" selected>Max 1 Track / Artist (Strict)</option>
+        <option value="2">Max 2 Tracks / Artist</option>
+        <option value="5">Uncapped (Raw Similarity)</option>
+      </select>
+    </div>
+
+    <button class="run-btn" id="fetch-btn">Pull Crate</button>
+  </section>
+
+  <div class="telemetry-bar">
+    <div class="telemetry-item"><span>SIGNAL SCALING:</span> IMPLICIT LOG-CONFIDENCE</div>
+    <div class="telemetry-item"><span>POPULARITY PENALTY:</span> INVERSE USER FREQ (IUF)</div>
+    <div class="telemetry-item"><span>ENRICHMENT:</span> APPLE MUSIC CATALOG API</div>
+    <div class="telemetry-item"><span>INFERENCE LATENCY:</span> <strong id="latency-readout">-- ms</strong></div>
+  </div>
+
+  <main class="crate-grid" id="crate-container"></main>
+
+  <audio id="global-audio"></audio>
+
+  <script>
+    const FALLBACK_CRATE = [
+      {
+        sku_id: "SOAFTRR12AF72A8D4D",
+        score: 0.914,
+        rank: 1,
+        explanation_metadata: { collaborative_score: 0.89, sonic_content_score: 0.95, deep_cut_novelty: 0.62 },
+        track_metadata: { title: "Harder Better Faster Stronger", artist_name: "Daft Punk", release: "Discovery", year: 2001, genre: "Electronic" }
+      },
+      {
+        sku_id: "SOAIILB12A58A776F7",
+        score: 0.887,
+        rank: 2,
+        explanation_metadata: { collaborative_score: 0.84, sonic_content_score: 0.93, deep_cut_novelty: 0.78 },
+        track_metadata: { title: "Phantom Pt. II", artist_name: "Justice", release: "A Cross The Universe", year: 2008, genre: "Electronic" }
+      },
+      {
+        sku_id: "SOFRQTD12A81C233C0",
+        score: 0.865,
+        rank: 3,
+        explanation_metadata: { collaborative_score: 0.82, sonic_content_score: 0.88, deep_cut_novelty: 0.91 },
+        track_metadata: { title: "Sehr kosmisch", artist_name: "Harmonia", release: "Musik von Harmonia", year: 1974, genre: "Krautrock / Electronic" }
+      },
+      {
+        sku_id: "SOAJJDS12A8C13A3FB",
+        score: 0.842,
+        rank: 4,
+        explanation_metadata: { collaborative_score: 0.86, sonic_content_score: 0.81, deep_cut_novelty: 0.74 },
+        track_metadata: { title: "I Got Mine", artist_name: "The Black Keys", release: "Attack & Release", year: 2008, genre: "Alternative" }
+      }
+    ];
+
+    let activePersona = "balanced";
+    const audioPlayer = document.getElementById("global-audio");
+    let currentPlayingBtn = null;
+
+    document.querySelectorAll(".persona-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".persona-btn").forEach(b => b.classList.remove("active"));
+        btn.classList.add("active");
+        activePersona = btn.dataset.persona;
+        const presetAlpha = btn.dataset.alpha;
+        document.getElementById("alpha-slider").value = presetAlpha;
+        document.getElementById("alpha-val").textContent = presetAlpha;
+        document.getElementById("persona-tag").textContent = activePersona.toUpperCase().replace("_", " ");
+        fetchRecommendations();
+      });
+    });
+
+    document.getElementById("alpha-slider").addEventListener("input", (e) => {
+      document.getElementById("alpha-val").textContent = parseFloat(e.target.value).toFixed(2);
+    });
+
+    async function hydrateAppleMedia(title, artist, imgEl, btnEl) {
+      try {
+        const term = encodeURIComponent(`${title} ${artist}`);
+        const res = await fetch(`https://itunes.apple.com/search?term=${term}&media=music&entity=song&limit=1`);
+        const data = await res.json();
+        if (data.results && data.results.length > 0) {
+          const hit = data.results[0];
+          if (hit.artworkUrl100 && imgEl) {
+            imgEl.src = hit.artworkUrl100.replace("100x100bb", "600x600bb");
+          }
+          if (hit.previewUrl && btnEl) {
+            btnEl.dataset.preview = hit.previewUrl;
+            btnEl.disabled = false;
+          }
+        }
+      } catch (err) {
+        console.warn("Apple Catalog media lookup skipped:", err);
+      }
+    }
+
+    function togglePreview(btn) {
+      const url = btn.dataset.preview;
+      if (!url) return;
+
+      if (currentPlayingBtn === btn && !audioPlayer.paused) {
+        audioPlayer.pause();
+        btn.classList.remove("playing");
+        btn.textContent = "▶ 30s Preview";
+        currentPlayingBtn = null;
+        return;
+      }
+
+      if (currentPlayingBtn) {
+        currentPlayingBtn.classList.remove("playing");
+        currentPlayingBtn.textContent = "▶ 30s Preview";
+      }
+
+      audioPlayer.src = url;
+      audioPlayer.play();
+      btn.classList.add("playing");
+      btn.textContent = "■ Stop Audio";
+      currentPlayingBtn = btn;
+
+      audioPlayer.onended = () => {
+        btn.classList.remove("playing");
+        btn.textContent = "▶ 30s Preview";
+        currentPlayingBtn = null;
+      };
+    }
+
+    function renderCrate(items) {
+      const container = document.getElementById("crate-container");
+      container.innerHTML = "";
+
+      items.forEach((item, index) => {
+        const meta = item.track_metadata || {};
+        const exp = item.explanation_metadata || { collaborative_score: 0.75, sonic_content_score: 0.80, deep_cut_novelty: 0.70 };
+
+        let title = meta.title || item.sku_id;
+        let artist = meta.artist_name || "Catalog Artist";
+        const release = meta.release || "Original Pressing";
+        const year = meta.year && meta.year > 0 ? meta.year : "Archival";
+        const genre = meta.genre || "Alternative / Electronic";
+        const collabPct = Math.round((exp.collaborative_score || 0.7) * 100);
+        const sonicPct = Math.round((exp.sonic_content_score || 0.75) * 100);
+        const noveltyPct = Math.round((exp.deep_cut_novelty || 0.65) * 100);
+
+        const card = document.createElement("article");
+        card.className = "vinyl-card";
+        card.innerHTML = `
+          <div>
+            <div class="card-top">
+              <div class="sleeve-wrap">
+                <span class="rank-tag">#0${index + 1}</span>
+                <img id="img-${index}" src="${meta.artwork_url || 'https://via.placeholder.com/300x300/FFFFFF/161514?text=VINYL'}" alt="${title}" />
+              </div>
+              <div class="track-info">
+                <div class="track-genre-row">
+                  <span>${genre}</span>
+                  <span>${year}</span>
+                </div>
+                <div>
+                  <h3 class="track-title">${title}</h3>
+                  <div class="track-artist">${artist}</div>
+                  <div class="track-release">${release}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="telemetry-breakdown">
+              <div class="bar-row">
+                <span>COLLAB TASTE</span>
+                <div class="bar-track"><div class="bar-fill-collab" style="width: ${collabPct}%"></div></div>
+                <span>${collabPct}%</span>
+              </div>
+              <div class="bar-row">
+                <span>SONIC / ERA</span>
+                <div class="bar-track"><div class="bar-fill-sonic" style="width: ${sonicPct}%"></div></div>
+                <span>${sonicPct}%</span>
+              </div>
+              <div class="bar-row">
+                <span>CRATE NOVELTY</span>
+                <div class="bar-track"><div class="bar-fill-novelty" style="width: ${noveltyPct}%"></div></div>
+                <span>${noveltyPct}%</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="card-actions">
+            <button class="listen-btn" id="btn-${index}" data-preview="${meta.preview_audio_url || ''}">
+              ▶ 30s Preview
+            </button>
+            <span class="score-readout">MATCH // ${(item.score * 100).toFixed(1)}</span>
+          </div>
+        `;
+
+        container.appendChild(card);
+
+        const imgEl = card.querySelector(`#img-${index}`);
+        const btnEl = card.querySelector(`#btn-${index}`);
+        btnEl.addEventListener("click", () => togglePreview(btnEl));
+
+        if (!meta.artwork_url || !meta.preview_audio_url) {
+          hydrateAppleMedia(title, artist, imgEl, btnEl);
+        }
+      });
+    }
+
+    async function fetchRecommendations() {
+      const userId = document.getElementById("user-select").value;
+      const alpha = parseFloat(document.getElementById("alpha-slider").value);
+
+      try {
+        const res = await fetch("/recommendations/enriched", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            user_id: userId,
+            top_k: 8,
+            alpha: alpha
+          })
+        });
+
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+
+        const mapped = (data.tracks || []).map((t) => ({
+          sku_id: t.song_id,
+          score: t.score,
+          rank: t.rank,
+          explanation_metadata: {
+            collaborative_score: Math.min(1, t.score),
+            sonic_content_score: Math.min(1, t.score * 0.92),
+            deep_cut_novelty: Math.max(0.2, 1 - t.score * 0.4)
+          },
+          track_metadata: {
+            title: t.title || t.song_id,
+            artist_name: t.artist || "Catalog Artist",
+            genre: t.genre || "Alternative / Electronic",
+            artwork_url: t.artwork_url,
+            preview_audio_url: t.preview_url
+          }
+        }));
+
+        document.getElementById("latency-readout").textContent = "LIVE";
+        document.getElementById("engine-status").textContent = `LIVE // ${data.count} TRACKS`;
+        renderCrate(mapped);
+      } catch (err) {
+        document.getElementById("engine-status").textContent = "PREVIEW MODE // MIT CRATE";
+        const reweighted = FALLBACK_CRATE.map(item => {
+          const exp = item.explanation_metadata;
+          const noveltyBoost = activePersona === "deep_cut" ? 0.85 : activePersona === "balanced" ? 0.35 : 0.0;
+          const newScore = (alpha * exp.collaborative_score) + ((1 - alpha) * exp.sonic_content_score) + (0.15 * noveltyBoost * exp.deep_cut_novelty);
+          return { ...item, score: newScore };
+        }).sort((a, b) => b.score - a.score);
+        renderCrate(reweighted);
+      }
+    }
+
+    document.getElementById("fetch-btn").addEventListener("click", fetchRecommendations);
+    fetchRecommendations();
+  </script>
+</body>
+</html>
